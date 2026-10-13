@@ -1,42 +1,19 @@
-# Xmip repository template — Rust
+# xmip-core-provision-self-signed
 
-This repository is the starter snapshot for a Rust Xmip module repository. It is
-not an Xmip runtime capability.
+A self-signed certificate for a lone offline node: no authority, no network,
+the certificate its own anchor (ADR-0034, the offline row). A technology of
+[xmip-core-provision](https://github.com/IlleNilsson/xmip-core-provision).
 
-For a .NET 11 surface — the CLI, the PowerShell module, the MAUI desktop GUI or
-the Blazor web GUI — use
-[xmip-template-dotnet](https://github.com/IlleNilsson/xmip-template-dotnet)
-instead. ADR-0014: every user-interfacing module is .NET 11, and
-`xmip-core-abi` is the exception.
+A peer trusts it by holding the certificate itself as an anchor, which suits
+one node and the tools that know it. A cluster uses its own authority
+(`internal-ca`), so a new node is trusted without every other being told.
 
-A repository generated from this template has independent history. Later
-template changes do not automatically rewrite generated repositories.
-
-## Before implementation
-
-Follow [TEMPLATE_SETUP.md](TEMPLATE_SETUP.md), and item 3 first. The new
-repository must be classified and declared in the authoritative Xmip
-architecture manifest before its responsibility or dependencies are treated as
-accepted architecture.
-
-## Toolchain
-
-`rust-toolchain.toml` pins the toolchain for the whole estate. rustup reads it
-automatically and installs what is missing. Do not change it here — raising it
-is one deliberate change across every repository.
-
-## Shared governance
-
-Repository-specific licensing remains explicit in [LICENSE](LICENSE).
-Contribution, security, support, issue and pull-request defaults are inherited
-from [IlleNilsson/.github](https://github.com/IlleNilsson/.github) when they are
-not overridden locally.
+`SelfSigned` is the `provision::Source`; `SETTINGS` its declaration: `names`
+and `lifetime`, both required. It is made again at two thirds of its life.
 
 ## Verification
 
-The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`. It does not run on pushes, pull requests or a
-schedule.
-
-The ordered stages are formatting, semantic analysis, linting, compilation and
-linking, and test execution. Packaging and publishing are not configured.
+Tested: the declaration refuses a missing lifetime, and a node certificate
+made here is presented and verified on mutual TLS with itself as the anchor.
+The workflow is manual-only and calls the versioned shared workflow at
+`IlleNilsson/.github@v1`.

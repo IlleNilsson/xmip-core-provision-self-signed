@@ -1,5 +1,148 @@
 #![forbid(unsafe_code)]
-//! Library entry point for an Xmip component.
+
+//! A self-signed certificate for a lone offline node: no authority, no
+//! network, the certificate its own anchor (ADR-0034, the offline row). A
+//! technology of `xmip-core-provision`.
 //!
-//! Replace this template documentation only after the repository responsibility,
-//! public contracts and dependency direction are accepted in the Xmip architecture.
+//! A peer trusts it by holding the certificate itself as an anchor, which
+//! is right for one node and a few tools that know it; a cluster of nodes
+//! uses its own authority (`internal-ca`) instead, so a new node is trusted
+//! without every other being told.
+
+use std::time::Duration;
+
+use provision::{Draft, KeyPair, NAMES, Order, Provisioned, Result, Source, Usage, pem};
+use xcore::settings::{Applies, Kind, Presence, Read, Setting, Settings};
+use zeroize::Zeroizing;
+
+/// The technology's module name.
+pub const TECHNOLOGY: &str = "xmip-core-provision-self-signed";
+
+/// Every setting `[provision.<purpose>]` takes with `source =
+/// "xmip-core-provision-self-signed"`.
+pub const SETTINGS: &Settings = &Settings {
+    technology: TECHNOLOGY,
+    settings: &[
+        NAMES,
+        Setting {
+            name: "lifetime",
+            kind: Kind::Duration,
+            presence: Presence::Required,
+            meaning: "How long the certificate is valid; it is made again at two thirds of it.",
+            applies: Applies::Both,
+        },
+    ],
+};
+
+/// A node signing its own certificate.
+#[derive(Clone, Copy, Debug)]
+pub struct SelfSigned {
+    lifetime: Duration,
+}
+
+impl SelfSigned {
+    /// Self-signed as `settings`, read through [`SETTINGS`], says.
+    #[must_use]
+    pub fn configured(settings: &Read) -> Self {
+        Self {
+            lifetime: settings.duration("lifetime"),
+        }
+    }
+}
+
+impl Source for SelfSigned {
+    fn technology(&self) -> &'static str {
+        TECHNOLOGY
+    }
+
+    fn obtain(&self, order: &Order<'_>) -> Result<Provisioned> {
+        let subject = order.names.first().map_or("", String::as_str);
+        let key = KeyPair::generate()?;
+        let now = provision::now();
+        let lifetime = i64::try_from(self.lifetime.as_secs()).unwrap_or(i64::MAX / 2);
+        let der = Draft {
+            subject,
+            names: order.names,
+            public_key_info: &key.public_key_info(),
+            not_before: now,
+            not_after: now + lifetime,
+            usage: Usage::Leaf(order.purpose),
+        }
+        .sign(subject, &key)?;
+        let certificate = pem::encode("CERTIFICATE", &der);
+        Provisioned::new(
+            certificate.clone(),
+            Zeroizing::new(key.pem().to_string()),
+            Some(certificate),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read as _, Write as _};
+    use std::sync::Arc;
+
+    use provision::Purpose;
+    use xcore::settings::Given;
+
+    use super::*;
+
+    const HOST: &str = "localhost";
+
+    #[test]
+    fn the_declaration_is_sound_and_a_lifetime_must_be_given() {
+        assert!(SETTINGS.problems().is_empty(), "{:?}", SETTINGS.problems());
+        let given = [
+            ("source".to_string(), Given::Text(TECHNOLOGY.to_string())),
+            ("names".to_string(), Given::Text(HOST.to_string())),
+        ];
+        let refused = provision::read("node", &given, &[SETTINGS]).expect_err("no lifetime");
+        assert!(refused.to_string().contains("\"lifetime\""), "{refused}");
+    }
+
+    #[test]
+    fn a_self_signed_node_certificate_is_its_own_anchor_on_mutual_tls() {
+        let given = [
+            ("source".to_string(), Given::Text(TECHNOLOGY.to_string())),
+            ("names".to_string(), Given::Text(HOST.to_string())),
+            ("lifetime".to_string(), Given::Text("24h".to_string())),
+        ];
+        let read = provision::read("node", &given, &[SETTINGS]).expect("read");
+        let source = SelfSigned::configured(&read.settings);
+        let names = vec![HOST.to_string()];
+        let order = Order {
+            purpose: Purpose::Node,
+            names: &names,
+            keep: std::path::Path::new("."),
+        };
+        let held = source.obtain(&order).expect("signed");
+        assert_eq!(held.renew_at() - held.not_before, 16 * 3600);
+
+        let identity = tls::Identity::from_pem(
+            held.chain.as_bytes(),
+            held.key.as_bytes(),
+            held.anchors.as_deref().unwrap_or_default().as_bytes(),
+        )
+        .expect("an identity");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listens");
+        let address = listener.local_addr().expect("address");
+        let config = Arc::new(identity.server().expect("server"));
+        let accepting = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().expect("accepted");
+            let mut stream = tls::server(tcp, config).expect("tls");
+            let mut asked = [0; 2];
+            stream.read_exact(&mut asked).expect("read");
+            stream.write_all(&asked).expect("echoed");
+            stream.flush().expect("flushed");
+        });
+        let config = Arc::new(identity.client().expect("client"));
+        let tcp = std::net::TcpStream::connect(address).expect("connects");
+        let mut stream = tls::client_with(HOST, tcp, config).expect("tls");
+        stream.write_all(b"ok").expect("written");
+        let mut echoed = [0; 2];
+        stream.read_exact(&mut echoed).expect("read");
+        assert_eq!(&echoed, b"ok");
+        accepting.join().expect("joined");
+    }
+}
