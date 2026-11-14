@@ -19,6 +19,8 @@ path = "src/lib.rs"
 provision = { package = "xmip-core-provision", git = "https://github.com/IlleNilsson/xmip-core-provision", branch = "main" }
 xcore = { package = "xmip-core", git = "https://github.com/IlleNilsson/xmip-core", branch = "main" }
 zeroize = "1"
+# The certificate written as PEM (codec::pem), the estate's one armor.
+codec = { package = "xmip-core-library-codec", git = "https://github.com/IlleNilsson/xmip-core-library-codec", branch = "main" }
 
 [dev-dependencies]
 # The certificate presented and verified in a real handshake.

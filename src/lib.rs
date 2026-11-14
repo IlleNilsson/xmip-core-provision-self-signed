@@ -11,7 +11,8 @@
 
 use std::time::Duration;
 
-use provision::{Draft, KeyPair, NAMES, Order, Provisioned, Result, Source, Usage, pem};
+use codec::pem;
+use provision::{Draft, KeyPair, NAMES, Order, Provisioned, Result, Source, Usage};
 use xcore::settings::{Applies, Kind, Presence, Read, Setting, Settings};
 use zeroize::Zeroizing;
 
