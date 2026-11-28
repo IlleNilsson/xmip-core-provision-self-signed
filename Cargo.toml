@@ -13,15 +13,15 @@ path = "src/lib.rs"
 [dependencies]
 # A Technology depends on its parent Capability, never the reverse
 # (repository-model.md): the key, the certificate and the trait.
-provision = { package = "xmip-core-provision", git = "https://github.com/IlleNilsson/xmip-core-provision", branch = "main" }
-xcore = { package = "xmip-core", git = "https://github.com/IlleNilsson/xmip-core", branch = "main" }
+provision = { workspace = true }
+xcore = { workspace = true }
 zeroize = "1"
 # The certificate written as PEM (codec::pem), the estate's one armor.
-codec = { package = "xmip-core-library-codec", git = "https://github.com/IlleNilsson/xmip-core-library-codec", branch = "main" }
+codec = { workspace = true }
 
 [dev-dependencies]
 # The certificate presented and verified in a real handshake.
-tls = { package = "xmip-core-library-tls", git = "https://github.com/IlleNilsson/xmip-core-library-tls", branch = "main" }
+tls = { workspace = true }
 
 [lints]
 workspace = true
